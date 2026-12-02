@@ -127,12 +127,29 @@ for attempt in range(1, MAX_RETRIES + 1):
             sys.exit(1)
         import time; time.sleep(5 * attempt)
 
+full_train_dataset = train_dataset
+val_size = int(0.1 * len(full_train_dataset))
+train_size = len(full_train_dataset) - val_size
+train_subset, val_subset = torch.utils.data.random_split(
+    full_train_dataset,
+    [train_size, val_size],
+    generator=torch.Generator().manual_seed(42),
+)
+
 train_loader = DataLoader(
-    train_dataset,
+    train_subset,
     batch_size=BATCH_SIZE,
     shuffle=True,           # Shuffle each epoch for better generalization
     num_workers=NUM_WORKERS,
     pin_memory=(DEVICE.type == 'cuda'),  # Faster GPU transfer if available
+)
+
+val_loader = DataLoader(
+    val_subset,
+    batch_size=BATCH_SIZE * 2,
+    shuffle=False,
+    num_workers=NUM_WORKERS,
+    pin_memory=(DEVICE.type == 'cuda'),
 )
 
 test_loader = DataLoader(
@@ -143,9 +160,11 @@ test_loader = DataLoader(
     pin_memory=(DEVICE.type == 'cuda'),
 )
 
-print(f"  Training samples:   {len(train_dataset):,}")
+print(f"  Training samples:   {len(train_subset):,}")
+print(f"  Validation samples: {len(val_subset):,}")
 print(f"  Test samples:       {len(test_dataset):,}")
 print(f"  Training batches:   {len(train_loader)}")
+print(f"  Validation batches: {len(val_loader)}")
 print(f"  Test batches:       {len(test_loader)}")
 
 # ══════════════════════════════════════════
@@ -508,8 +527,8 @@ for epoch in range(1, EPOCHS + 1):
     # ── TRAIN ONE EPOCH ──
     train_loss, train_acc = train_epoch(model, train_loader, optimizer, criterion, DEVICE)
 
-    # ── VALIDATE ──
-    val_loss, val_acc = validate(model, test_loader, criterion, DEVICE)
+    # ── VALIDATE (on held-out validation split, keeping test_loader untouched) ──
+    val_loss, val_acc = validate(model, val_loader, criterion, DEVICE)
 
     # ── SCHEDULER STEP ──
     current_lr = optimizer.param_groups[0]['lr']
